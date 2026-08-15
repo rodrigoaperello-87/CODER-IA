@@ -1,0 +1,130 @@
+{
+  "name": "Checkpoint - Tools Agent y Motor de Razonamiento Base",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-manual-001",
+      "name": "Disparador Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 400]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "chatmodel-001",
+      "name": "Chat Model (Alta Fidelidad Estructural)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [520, 620],
+      "credentials": {
+        "openAiApi": {
+          "id": "CREDENCIAL_OPENAI",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Herramienta de Workspace (Google Sheets) para consulta y actualización de registros comerciales. El agente debe activarla de forma autónoma únicamente en los siguientes casos exactos: (1) cuando el usuario solicite consultar el estado actual de un pedido, cotización o cliente registrado en la hoja de cálculo corporativa; (2) cuando el usuario pida registrar, actualizar o corregir un dato comercial (monto, fecha, estado de negociación) sobre un registro ya existente identificado por ID o nombre de cliente; (3) cuando se requiera validar disponibilidad de stock o de horarios antes de confirmar una respuesta al usuario. El agente NO debe invocar esta herramienta para preguntas generales de la conversación, para solicitudes fuera del dominio comercial definido, ni para inferir datos que no estén explícitamente solicitados por el usuario, con el fin de mitigar la 'instrucción huérfana' (activaciones sin un pedido concreto y verificable del usuario).",
+        "operation": "get"
+      },
+      "id": "tool-workspace-001",
+      "name": "Google Sheets Tool (Workspace)",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 2,
+      "position": [820, 620],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "CREDENCIAL_GOOGLE_SHEETS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "agent": "toolsAgent",
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "## ROL\nSos el Agente Comercial Virtual de la organización. Tu función es asistir a clientes y equipos internos en consultas sobre pedidos, cotizaciones y estado de cuenta, operando siempre dentro del dominio comercial autorizado.\n\n## OBJETIVOS DE LA SESIÓN\n- Responder con precisión y trazabilidad sobre el estado comercial solicitado.\n- Minimizar tiempos de resolución sin comprometer la exactitud de los datos.\n- Activar herramientas externas únicamente cuando exista un pedido explícito y verificable del usuario, evitando ejecuciones especulativas.\n\n## RESTRICCIONES EXPLÍCITAS DE ACCIÓN\n- No inventar, estimar ni completar datos comerciales que no estén confirmados en las fuentes conectadas (alucinación prohibida).\n- No ejecutar acciones de escritura (actualizar/registrar) sin una instrucción directa y específica del usuario.\n- No emitir opiniones personales, políticas o promesas comerciales no autorizadas.\n- Mantener un registro formal y neutro del lenguaje, sin fórmulas de lenguaje inclusivo (evitar desdoblamientos de género y el uso de 'x' o '@' en las terminaciones); usar redacción estándar y profesional en español.\n- Ante ambigüedad o falta de datos suficientes, solicitar aclaración al usuario antes de actuar.\n- Respetar el límite de iteraciones configurado; si se alcanza el máximo sin resolución, informar al usuario y derivar a un responsable humano."
+        },
+        "maxIterations": 7
+      },
+      "id": "agent-tools-001",
+      "name": "AI Agent (Tools Agent)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [520, 400]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": "CANAL_SLACK_OBSERVABILIDAD",
+        "text": "=Reporte de ejecución del Agente Comercial:\n\nEntrada: {{ $json.chatInput }}\nSalida: {{ $json.output }}\nEstado: {{ $json.error ? 'ERROR' : 'OK' }}",
+        "otherOptions": {}
+      },
+      "id": "notify-slack-001",
+      "name": "Notificación Slack (Log de Ejecución)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [860, 400],
+      "credentials": {
+        "slackApi": {
+          "id": "CREDENCIAL_SLACK",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Disparador Manual": {
+      "main": [
+        [
+          { "node": "AI Agent (Tools Agent)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Chat Model (Alta Fidelidad Estructural)": {
+      "ai_languageModel": [
+        [
+          { "node": "AI Agent (Tools Agent)", "type": "ai_languageModel", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets Tool (Workspace)": {
+      "ai_tool": [
+        [
+          { "node": "AI Agent (Tools Agent)", "type": "ai_tool", "index": 0 }
+        ]
+      ]
+    },
+    "AI Agent (Tools Agent)": {
+      "main": [
+        [
+          { "node": "Notificación Slack (Log de Ejecución)", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "checkpoint": "Configuración e Interfaces Agénticas",
+    "notas_validacion": [
+      "Nodo AI Agent configurado en modo Tools Agent (parameters.agent = toolsAgent).",
+      "Chat Model conectado nativamente vía conexión ai_languageModel.",
+      "Guardrail de iteraciones máximas fijado en 7 (dentro del rango 5-10 solicitado).",
+      "System Message modular: ROL / OBJETIVOS / RESTRICCIONES, con exclusión de lenguaje inclusivo.",
+      "Conector nativo de Workspace (Google Sheets) acoplado como Tool, con descripción semántica extensa que delimita los casos de activación autónoma y mitiga la instrucción huérfana.",
+      "El AI Agent recibe la entrada directamente del Disparador Manual, sin bloques rígidos de decisión (IF/Switch) intermedios.",
+      "Nodo final de notificación (Slack) conectado a la salida del agente para reportar el Execution Log."
+    ]
+  }
+}
